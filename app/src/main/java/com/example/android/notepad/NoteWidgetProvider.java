@@ -72,8 +72,16 @@ public class NoteWidgetProvider extends AppWidgetProvider {
             }
 
             // 点击打开编辑页
+            /**
+             * 代码的功能
+             * 构建可点击打开编辑页的 PendingIntent，并在 Android 12+ 指定 IMMUTABLE 以避免崩溃
+             */
             Intent editIntent = new Intent(Intent.ACTION_EDIT, noteUri);
-            PendingIntent pi = PendingIntent.getActivity(context, appWidgetId, editIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(context, appWidgetId, editIntent, flags);
             views.setOnClickPendingIntent(R.id.widget_title, pi);
             views.setOnClickPendingIntent(R.id.widget_content, pi);
         }

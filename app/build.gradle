@@ -3,17 +3,17 @@ apply plugin: 'com.android.application'
 android {
     namespace = 'com.example.android.notepad'
     /**
-     * 设置编译SDK版本为33，满足AndroidX依赖并减少需要下载的组件
+     * 使用 Android 36 进行编译，启用最新 API
      */
-    compileSdk 33
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.example.android.notepad"
         /**
-         * 设置最小与目标SDK版本，目标33以避免下载34平台
+         * 设置最小与目标SDK版本，全面升级到 36
          */
         minSdk 21
-        targetSdk 33
+        targetSdk 36
         versionCode 1
         versionName "1.0"
 
@@ -32,4 +32,8 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    /**
+     * 引入 Material 组件库，提供 AppBarLayout、FAB 等控件与属性
+     */
+    implementation 'com.google.android.material:material:1.11.0'
 }

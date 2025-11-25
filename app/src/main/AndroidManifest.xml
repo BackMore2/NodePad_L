@@ -23,14 +23,15 @@
 
     <application android:icon="@drawable/app_notes"
         android:label="@string/app_name"
-    >
+        android:theme="@style/AppTheme">
         <provider android:name="NotePadProvider"
             android:authorities="com.google.provider.NotePad"
             android:exported="true">
             <grant-uri-permission android:pathPattern=".*" />
         </provider>
 
-        <activity android:name="NotesList" android:label="@string/title_notes_list">
+        <!-- 为含 intent-filter 的活动声明导出属性，满足 targetSdk 31+ 要求 -->
+        <activity android:name="NotesList" android:label="@string/title_notes_list" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -49,11 +50,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 为编辑页声明导出属性 -->
         <activity android:name="NoteEditor"
-            android:theme="@android:style/Theme.Holo.Light"
+            android:theme="@style/AppTheme"
             android:screenOrientation="sensor"
             android:configChanges="keyboardHidden|orientation"
-        >
+            android:exported="true">
             <!-- This filter says that we can view or edit the data of
                  a single note -->
             <intent-filter android:label="@string/resolve_edit">
@@ -77,11 +79,13 @@
 
         </activity>
 
+        <!-- 为标题编辑页声明导出属性 -->
         <activity android:name="TitleEditor"
             android:label="@string/title_edit_title"
             android:icon="@drawable/ic_menu_edit"
             android:theme="@android:style/Theme.Holo.Dialog"
-            android:windowSoftInputMode="stateVisible">
+            android:windowSoftInputMode="stateVisible"
+            android:exported="true">
             <!-- This activity implements an alternative action that can be
                  performed on notes: editing their title.  It can be used as
                  a default operation if the user invokes this action, and is
@@ -104,13 +108,29 @@
             </intent-filter>
         </activity>
 
+        <!-- 为 LiveFolder 活动声明导出属性 -->
         <activity android:name="NotesLiveFolder" android:label="@string/live_folder_name"
-            android:icon="@drawable/live_folder_notes">
+            android:icon="@drawable/live_folder_notes" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.CREATE_LIVE_FOLDER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- 桌面小部件配置页，需要导出以供系统组件启动 -->
+        <activity android:name="com.example.android.notepad.NoteWidgetConfigureActivity"
+            android:exported="true" />
+
+        <!-- 桌面小部件 Provider：声明更新动作与元数据 -->
+        <receiver android:name="com.example.android.notepad.NoteWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.android.notepad.ACTION_UPDATE_NOTE_WIDGET" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/note_widget_info" />
+        </receiver>
 
     </application>
 

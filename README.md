@@ -4,7 +4,7 @@
 
 - Provider 在插入笔记时为创建时间与修改时间设置默认值。
 - 列表页在每个项中展示“创建于”“修改于”，同日显示时分，跨日显示月日。
-![img.png](img.png)
+![alt text](image.png)
 关键代码（路径相对 `app/src/main/java`）：
 
 `NotePadProvider.java`（插入默认时间）
@@ -73,7 +73,7 @@ private String formatTime(long time) {
 
 - 顶部栏将搜索作为 `SearchView` 的内联组件，折叠态显示图标、展开后直接输入。
 - 搜索按标题与内容模糊匹配，实时刷新列表；关闭或折叠时清空搜索。
-![img_1.png](img_1.png)
+![alt text](image-1.png)
 关键代码：
 
 `res/menu/toolbar_menu.xml`（菜单项定义）
@@ -135,12 +135,11 @@ private void refreshNotesList() {
 
 - 顶部栏仅保留搜索图标、增加分类图标；
 - 列表项支持 QQ 式左滑显示“置顶/删除”，同时支持右滑收起；轻触打开编辑页面。
-- 置顶以星标显示，标题右侧显式可见；置顶不再修改时间，使用 `pinned` 字段。
-- 滑动展开
-- ![img_5.png](img_5.png)
-- 选择置顶![img_6.png](img_6.png)
-- ![img_7.png](img_7.png)
-
+- 置顶以星标显示，标题右侧显式可见；置顶使用 `pinned` 字段。
+![alt text](image-2.png)
+![alt text](image-3.png)
+编辑页面美化（相应输入，添加自动保存功能）
+![alt text](image-4.png)
 关键代码：
 
 `res/layout/noteslist_item.xml`（前景卡片 + 背后操作区 + 星标）
@@ -246,6 +245,92 @@ public static final String DEFAULT_SORT_ORDER = "pinned DESC, modified DESC";
 public static final String COLUMN_NAME_PINNED = "pinned";
 ```
 
+### QQ滑动与编辑页更新
+
+- 列表项：改为“前景内容区 + 背后操作区”结构，左滑展开“置顶/删除”，右滑收起；内容区白底并有轻微 `elevation`，默认盖住操作区。
+- 编辑页：切换到 Material 风格，Toolbar 集成“保存/删除/回退/更改分类”，标题内联编辑并自动保存（防抖 1500ms）。
+
+`res/layout/noteslist_item.xml`（FrameLayout 结构）
+
+```xml
+<!--
+/**
+ * QQ式滑动：右侧操作区（置顶/删除）+ 左侧内容区，可左右滑展开/收起
+ */
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+  <!-- 操作区：固定在右侧 -->
+  <LinearLayout
+      android:id="@+id/item_actions"
+      android:layout_width="wrap_content"
+      android:layout_height="match_parent"
+      android:orientation="horizontal"
+      android:gravity="end|center_vertical">
+    <TextView android:id="@+id/item_action_pin" android:layout_width="80dp" android:layout_height="match_parent" android:text="置顶" android:gravity="center" />
+    <TextView android:id="@+id/item_action_delete" android:layout_width="80dp" android:layout_height="match_parent" android:text="删除" android:gravity="center" />
+  </LinearLayout>
+
+  <!-- 内容区：白底，translationX 左移暴露操作区 -->
+  <RelativeLayout
+      android:id="@+id/item_content"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:minHeight="?android:attr/listPreferredItemHeight"
+      android:padding="12dp"
+      android:background="@android:color/white"
+      android:elevation="2dp">
+    <TextView android:id="@+id/item_title" />
+    <TextView android:id="@+id/item_time" />
+    <TextView android:id="@+id/item_category_badge" />
+    <ImageView android:id="@+id/item_star" />
+  </RelativeLayout>
+</FrameLayout>
+```
+
+`NotesList.java`（每行滑动与操作绑定）
+
+```java
+// 左滑展开、右滑收起；点击内容打开；点击置顶/删除执行操作后收起
+content.setOnTouchListener(new View.OnTouchListener(){ /* 计算 translationX 于 [-actionsWidth,0]，按照 0.5f 阈值展开/收起 */ });
+btnPin.setText(pinned==1?"取消置顶":"置顶");
+btnPin.setOnClickListener(v -> { int nv=pinned==1?0:1; star.setImageResource(nv==1?android.R.drawable.btn_star_big_on:android.R.drawable.btn_star_big_off); btnPin.setText(nv==1?"取消置顶":"置顶"); togglePinned(id,nv); closeContent(content); });
+btnDel.setOnClickListener(v -> { Uri u=ContentUris.withAppendedId(NotePad.Notes.CONTENT_URI,id); getContentResolver().delete(u,null,null); refreshList(); closeContent(content); });
+```
+
+`res/layout/note_editor.xml`（Material 编辑页骨架）
+
+```xml
+<androidx.coordinatorlayout.widget.CoordinatorLayout>
+  <com.google.android.material.appbar.AppBarLayout>
+    <androidx.appcompat.widget.Toolbar android:id="@+id/editor_toolbar" app:title="编辑" />
+  </com.google.android.material.appbar.AppBarLayout>
+  <LinearLayout app:layout_behavior="@string/appbar_scrolling_view_behavior">
+    <com.google.android.material.textfield.TextInputLayout android:hint="标题">
+      <com.google.android.material.textfield.TextInputEditText android:id="@+id/title_edit" />
+    </com.google.android.material.textfield.TextInputLayout>
+    <TextView android:id="@+id/save_status" android:text="已保存" />
+    <view class="com.example.android.notepad.NoteEditor$LinedEditText" android:id="@+id/note" />
+  </LinearLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>
+```
+
+`NoteEditor.java`（Toolbar 菜单 + 自动保存 + 更改分类入口）
+
+```java
+tb.inflateMenu(R.menu.editor_options_menu);
+tb.setOnMenuItemClickListener(item -> { switch(item.getItemId()){
+  case R.id.menu_save: mSaveStatus.setText("正在保存..."); mHandler.removeCallbacks(mAutoSave); mHandler.post(mAutoSave); return true;
+  case R.id.menu_delete: deleteNote(); finish(); return true;
+  case R.id.menu_revert: cancelNote(); return true;
+  case R.id.menu_change_category: showSelectCategoryDialog(); return true; } return false; });
+
+// 自动保存（防抖 1500ms）
+private void scheduleAutoSave(){ mHandler.removeCallbacks(mAutoSave); mHandler.postDelayed(mAutoSave, 1500); }
+```
+
 ---
 
 ## 4. 笔记的分类（创建/切换/移动/编辑页设置）
@@ -254,10 +339,12 @@ public static final String COLUMN_NAME_PINNED = "pinned";
 - Provider 支持分类的 CRUD 与 URI；升级与容错确保旧库平滑过渡。
 - 列表顶部栏“分类”图标可选择“全部/未分类/已有分类/新建分类”，与搜索联合筛选。
 - 列表项长按支持“移动到分类”；编辑页也可设置分类。
--![img_2.png](img_2.png)
-- ![img_3.png](img_3.png)
-- 点击切换分类
-- ![img_4.png](img_4.png)
+笔记分类切换：
+![alt text](image-5.png)
+新建分类页面：
+![alt text](image-6.png)
+针对分类进行标签突出显示：
+![alt text](image-7.png)
 关键代码：
 
 `NotePad.java`（合约与字段）
@@ -351,8 +438,55 @@ private void updateCurrentNoteCategory(int categoryId) {
     if (mUri == null) return;
     ContentValues v = new ContentValues(); v.put(NotePad.Notes.COLUMN_NAME_CATEGORY_ID, categoryId);
     getContentResolver().update(mUri, v, null, null);
-    sendBroadcast(new Intent(NoteWidgetProvider.ACTION_REFRESH));
+sendBroadcast(new Intent(NoteWidgetProvider.ACTION_REFRESH));
 }
+```
+
+### 新建分类（名称 + RGB颜色圆盘 + 亮度滑条）
+
+- 对话框从“列表单选颜色”升级为“名称 + HSV颜色圆盘 + 亮度滑条”，右侧预览实时更新；保存后立即生效并用于列表彩色标签。
+- 同样的对话框已在编辑页“分类”菜单中复用，支持直接新建并应用到当前笔记。
+
+`res/layout/dialog_new_category_color_wheel.xml`
+
+```xml
+<LinearLayout>
+  <com.google.android.material.textfield.TextInputLayout android:hint="分类名称">
+    <com.google.android.material.textfield.TextInputEditText android:id="@+id/input_category_name" />
+  </com.google.android.material.textfield.TextInputLayout>
+  <com.example.android.notepad.ColorWheelView android:id="@+id/color_wheel" android:layout_width="260dp" android:layout_height="260dp" />
+  <LinearLayout>
+    <SeekBar android:id="@+id/brightness_seek" android:max="100" android:progress="100" />
+    <View android:id="@+id/color_preview" android:layout_width="36dp" android:layout_height="36dp" />
+  </LinearLayout>
+</LinearLayout>
+```
+
+`ColorWheelView.java`
+
+```java
+/**
+ * 代码的功能
+ * HSV颜色圆盘：角度→色相，半径→饱和度；亮度由滑条设置
+ */
+selectedColor = Color.HSVToColor(new float[]{hue, sat, value});
+if (listener != null) listener.onColorChanged(selectedColor);
+```
+
+`NotesList.java`（调用新建分类对话框）
+
+```java
+View v = LayoutInflater.from(this).inflate(R.layout.dialog_new_category_color_wheel, null);
+TextView name = v.findViewById(R.id.input_category_name);
+ColorWheelView wheel = v.findViewById(R.id.color_wheel);
+SeekBar seek = v.findViewById(R.id.brightness_seek);
+View preview = v.findViewById(R.id.color_preview);
+final int[] chosen = {0xFF607D8B};
+wheel.setOnColorChangedListener(c -> { chosen[0]=c; preview.setBackgroundColor(c); });
+seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){ public void onProgressChanged(SeekBar s,int p,boolean f){ wheel.setBrightness(Math.max(5,p)/100f); chosen[0]=wheel.getSelectedColor(); preview.setBackgroundColor(chosen[0]); } public void onStartTrackingTouch(SeekBar s){} public void onStopTrackingTouch(SeekBar s){} });
+new AlertDialog.Builder(this).setTitle("新建分类").setView(v)
+  .setPositiveButton("确定", (d,w) -> { ContentValues cv = new ContentValues(); cv.put(NotePad.Categories.COLUMN_NAME_NAME, name.getText().toString().trim()); cv.put(NotePad.Categories.COLUMN_NAME_COLOR, chosen[0]); getContentResolver().insert(NotePad.Categories.CONTENT_URI, cv); refreshCategoriesCache(); refreshList(); })
+  .setNegativeButton("取消", null).show();
 ```
 
 ---
@@ -362,9 +496,12 @@ private void updateCurrentNoteCategory(int categoryId) {
 - 可将某条笔记固定为桌面组件，显示标题与内容摘要；点击组件打开该笔记编辑页。
 - 配置页选择笔记；编辑页更新后支持刷新组件。
 - 桌面小组件
-- ![img_8.png](img_8.png)
-- ![img_9.png](img_9.png)
-- ![img_10.png](img_10.png)
+添加小组件：桌面设置-应用-桌面组件-添加
+![img_8.png](img_8.png)
+选择需要添加的笔记：
+![img_9.png](img_9.png)
+笔记在桌面的概览：
+![img_10.png](img_10.png)
 
 关键代码：
 

@@ -121,7 +121,11 @@ public final class NotePad {
         /**
          * The default sort order for this table
          */
-        public static final String DEFAULT_SORT_ORDER = "modified DESC";
+        /**
+         * 代码的功能
+         * 默认排序：先置顶(pinned)再按修改时间倒序
+         */
+        public static final String DEFAULT_SORT_ORDER = "pinned DESC, modified DESC";
 
         /*
          * Column definitions
@@ -150,5 +154,55 @@ public final class NotePad {
          * <P>Type: INTEGER (long from System.curentTimeMillis())</P>
          */
         public static final String COLUMN_NAME_MODIFICATION_DATE = "modified";
+
+        /**
+         * 代码的功能
+         * 是否置顶标记 0/1
+         * <P>Type: INTEGER</P>
+         */
+        public static final String COLUMN_NAME_PINNED = "pinned";
+
+        /**
+         * 代码的功能
+         * 分类ID，0 表示未分类
+         * <P>Type: INTEGER</P>
+         */
+        public static final String COLUMN_NAME_CATEGORY_ID = "category_id";
+    }
+
+    /**
+     * 代码的功能
+     * 分类表契约
+     */
+    public static final class Categories implements BaseColumns {
+        private Categories() {}
+
+        /** 表名 */
+        public static final String TABLE_NAME = "categories";
+
+        /** 名称列 */
+        public static final String COLUMN_NAME_NAME = "name";
+
+        /**
+         * 代码的功能
+         * 分类颜色（十六进制 ARGB），用于列表项标签背景
+         */
+        public static final String COLUMN_NAME_COLOR = "color";
+
+        /** URI 相关 */
+        private static final String SCHEME = "content://";
+        private static final String PATH_CATEGORIES = "/categories";
+        private static final String PATH_CATEGORY_ID = "/categories/";
+        public static final int CATEGORY_ID_PATH_POSITION = 1;
+
+        /**
+         * 所有分类列表的内容URI
+         */
+        public static final Uri CONTENT_URI = Uri.parse(SCHEME + AUTHORITY + PATH_CATEGORIES);
+
+        /**
+         * 单个分类项的基础URI
+         */
+        public static final Uri CONTENT_ID_URI_BASE = Uri.parse(SCHEME + AUTHORITY + PATH_CATEGORY_ID);
     }
 }

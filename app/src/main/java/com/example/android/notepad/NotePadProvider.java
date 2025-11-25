@@ -62,8 +62,13 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
     /**
      * The database version
+     * 说明：设备上现有数据库版本为 4，避免出现 SQLiteOpenHelper "Can't downgrade" 异常
      */
-    private static final int DATABASE_VERSION = 2;
+    /**
+     * 代码的功能
+     * 数据库版本：升级到 5，引入 pinned 与 category 支持
+     */
+    private static final int DATABASE_VERSION = 5;
 
     /**
      * A projection map used to select columns from the database
@@ -74,6 +79,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
      * A projection map used to select columns from the database
      */
     private static HashMap<String, String> sLiveFolderProjectionMap;
+    /** 代码的功能 分类投影映射 */
+    private static HashMap<String, String> sCategoriesProjectionMap;
 
     /**
      * Standard projection for the interesting columns of a normal note.
@@ -98,6 +105,13 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
     // The incoming URI matches the Live Folder URI pattern
     private static final int LIVE_FOLDER_NOTES = 3;
+
+    /**
+     * 代码的功能
+     * 分类列表与单项匹配常量
+     */
+    private static final int CATEGORIES = 4;
+    private static final int CATEGORY_ID = 5;
 
     /**
      * A UriMatcher instance
@@ -129,6 +143,9 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Add a pattern that routes URIs terminated with live_folders/notes to a
         // live folder operation
         sUriMatcher.addURI(NotePad.AUTHORITY, "live_folders/notes", LIVE_FOLDER_NOTES);
+        // 分类相关URI
+        sUriMatcher.addURI(NotePad.AUTHORITY, "categories", CATEGORIES);
+        sUriMatcher.addURI(NotePad.AUTHORITY, "categories/#", CATEGORY_ID);
 
         /*
          * Creates and initializes a projection map that returns all columns
@@ -156,6 +173,12 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                 NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
                 NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE);
 
+        // Maps "pinned" to "pinned"
+        sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_PINNED, NotePad.Notes.COLUMN_NAME_PINNED);
+
+        // Maps "category_id" to "category_id"
+        sNotesProjectionMap.put(NotePad.Notes.COLUMN_NAME_CATEGORY_ID, NotePad.Notes.COLUMN_NAME_CATEGORY_ID);
+
         /*
          * Creates an initializes a projection map for handling Live Folders
          */
@@ -169,6 +192,12 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // Maps "NAME" to "title AS NAME"
         sLiveFolderProjectionMap.put(LiveFolders.NAME, NotePad.Notes.COLUMN_NAME_TITLE + " AS " +
             LiveFolders.NAME);
+
+        // 分类投影
+        sCategoriesProjectionMap = new HashMap<String, String>();
+        sCategoriesProjectionMap.put(NotePad.Categories._ID, NotePad.Categories._ID);
+        sCategoriesProjectionMap.put(NotePad.Categories.COLUMN_NAME_NAME, NotePad.Categories.COLUMN_NAME_NAME);
+        sCategoriesProjectionMap.put(NotePad.Categories.COLUMN_NAME_COLOR, NotePad.Categories.COLUMN_NAME_COLOR);
     }
 
     /**
@@ -191,12 +220,24 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         */
        @Override
        public void onCreate(SQLiteDatabase db) {
+           /**
+            * 代码的功能
+            * 初始化 notes 与 categories 表结构
+            */
            db.execSQL("CREATE TABLE " + NotePad.Notes.TABLE_NAME + " ("
                    + NotePad.Notes._ID + " INTEGER PRIMARY KEY,"
                    + NotePad.Notes.COLUMN_NAME_TITLE + " TEXT,"
                    + NotePad.Notes.COLUMN_NAME_NOTE + " TEXT,"
                    + NotePad.Notes.COLUMN_NAME_CREATE_DATE + " INTEGER,"
-                   + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER"
+                   + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER,"
+                   + NotePad.Notes.COLUMN_NAME_PINNED + " INTEGER DEFAULT 0,"
+                   + NotePad.Notes.COLUMN_NAME_CATEGORY_ID + " INTEGER DEFAULT 0"
+                   + ");");
+
+           db.execSQL("CREATE TABLE IF NOT EXISTS " + NotePad.Categories.TABLE_NAME + " ("
+                   + NotePad.Categories._ID + " INTEGER PRIMARY KEY,"
+                   + NotePad.Categories.COLUMN_NAME_NAME + " TEXT UNIQUE,"
+                   + NotePad.Categories.COLUMN_NAME_COLOR + " INTEGER DEFAULT 0xFF607D8B"  /* 默认蓝灰色 */
                    + ");");
        }
 
@@ -209,15 +250,39 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         */
        @Override
        public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+           /**
+            * 代码的功能
+            * 增量升级至新版本：为旧库添加 pinned/category 列与分类表
+            */
+           if (oldVersion < 5) {
+               try {
+                   db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                           + NotePad.Notes.COLUMN_NAME_PINNED + " INTEGER DEFAULT 0");
+               } catch (SQLException ignored) {}
+               try {
+                   db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                           + NotePad.Notes.COLUMN_NAME_CATEGORY_ID + " INTEGER DEFAULT 0");
+               } catch (SQLException ignored) {}
+               db.execSQL("CREATE TABLE IF NOT EXISTS " + NotePad.Categories.TABLE_NAME + " ("
+                       + NotePad.Categories._ID + " INTEGER PRIMARY KEY,"
+                       + NotePad.Categories.COLUMN_NAME_NAME + " TEXT UNIQUE,"
+                       + NotePad.Categories.COLUMN_NAME_COLOR + " INTEGER DEFAULT 0xFF607D8B"
+                       + ");");
+               try {
+                   db.execSQL("ALTER TABLE " + NotePad.Categories.TABLE_NAME + " ADD COLUMN "
+                           + NotePad.Categories.COLUMN_NAME_COLOR + " INTEGER DEFAULT 0xFF607D8B");
+               } catch (SQLException ignored) {}
+           }
+       }
 
-           // Logs that the database is being upgraded
-           Log.w(TAG, "Upgrading database from version " + oldVersion + " to "
-                   + newVersion + ", which will destroy all old data");
-
-           // Kills the table and existing data
-           db.execSQL("DROP TABLE IF EXISTS notes");
-
-           // Recreates the database with a new version
+       /**
+        * 代码的功能
+        * 处理数据库降级：为避免因版本不一致导致崩溃，直接重建表结构（注意：会丢失旧数据）。
+        */
+       @Override
+       public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+           Log.w(TAG, "Downgrading database from version " + oldVersion + " to " + newVersion + ", recreating schema");
+           db.execSQL("DROP TABLE IF EXISTS " + NotePad.Notes.TABLE_NAME);
            onCreate(db);
        }
    }
@@ -235,8 +300,59 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
        // something tries to access it, and it's only created if it doesn't already exist.
        mOpenHelper = new DatabaseHelper(getContext());
 
+       /**
+        * 代码的功能
+        * 在 Provider 启动时做一次容错迁移：确保新增的列与分类表存在，避免旧库缺列导致崩溃
+        */
+       try {
+           SQLiteDatabase db = mOpenHelper.getWritableDatabase();
+           // 确保分类表存在
+           db.execSQL("CREATE TABLE IF NOT EXISTS " + NotePad.Categories.TABLE_NAME + " ("
+                   + NotePad.Categories._ID + " INTEGER PRIMARY KEY,"
+                   + NotePad.Categories.COLUMN_NAME_NAME + " TEXT UNIQUE"
+                   + ");");
+
+           // 仅当缺失对应列时再执行 ALTER，避免重复列报错日志
+           if (!columnExists(db, NotePad.Categories.TABLE_NAME, NotePad.Categories.COLUMN_NAME_COLOR)) {
+               db.execSQL("ALTER TABLE " + NotePad.Categories.TABLE_NAME + " ADD COLUMN "
+                       + NotePad.Categories.COLUMN_NAME_COLOR + " INTEGER DEFAULT 0xFF607D8B");
+           }
+           if (!columnExists(db, NotePad.Notes.TABLE_NAME, NotePad.Notes.COLUMN_NAME_PINNED)) {
+               db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                       + NotePad.Notes.COLUMN_NAME_PINNED + " INTEGER DEFAULT 0");
+           }
+           if (!columnExists(db, NotePad.Notes.TABLE_NAME, NotePad.Notes.COLUMN_NAME_CATEGORY_ID)) {
+               db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME + " ADD COLUMN "
+                       + NotePad.Notes.COLUMN_NAME_CATEGORY_ID + " INTEGER DEFAULT 0");
+           }
+       } catch (Exception e) {
+           Log.w(TAG, "Schema ensure failed: " + e.getMessage());
+       }
+
        // Assumes that any failures will be reported by a thrown exception.
        return true;
+   }
+
+   /**
+    * 代码的功能
+    * 检查指定表是否包含指定列，避免重复 ALTER 产生错误日志
+    */
+   private boolean columnExists(SQLiteDatabase db, String table, String column) {
+       Cursor c = null;
+       try {
+           c = db.rawQuery("PRAGMA table_info(" + table + ")", null);
+           if (c != null) {
+               int nameIdx = c.getColumnIndex("name");
+               while (c.moveToNext()) {
+                   String col = c.getString(nameIdx);
+                   if (column.equalsIgnoreCase(col)) return true;
+               }
+           }
+       } catch (Exception ignored) {
+       } finally {
+           if (c != null) c.close();
+       }
+       return false;
    }
 
    /**
@@ -254,14 +370,15 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
        // Constructs a new query builder and sets its table name
        SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
-       qb.setTables(NotePad.Notes.TABLE_NAME);
 
        /**
         * Choose the projection and adjust the "where" clause based on URI pattern-matching.
         */
-       switch (sUriMatcher.match(uri)) {
+       int match = sUriMatcher.match(uri);
+       switch (match) {
            // If the incoming URI is for notes, chooses the Notes projection
            case NOTES:
+               qb.setTables(NotePad.Notes.TABLE_NAME);
                qb.setProjectionMap(sNotesProjectionMap);
                break;
 
@@ -270,6 +387,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
             * it selects that single note
             */
            case NOTE_ID:
+               qb.setTables(NotePad.Notes.TABLE_NAME);
                qb.setProjectionMap(sNotesProjectionMap);
                qb.appendWhere(
                    NotePad.Notes._ID +    // the name of the ID column
@@ -280,7 +398,22 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
 
            case LIVE_FOLDER_NOTES:
                // If the incoming URI is from a live folder, chooses the live folder projection.
+               qb.setTables(NotePad.Notes.TABLE_NAME);
                qb.setProjectionMap(sLiveFolderProjectionMap);
+               break;
+
+           case CATEGORIES:
+               qb.setTables(NotePad.Categories.TABLE_NAME);
+               qb.setProjectionMap(sCategoriesProjectionMap);
+               break;
+
+           case CATEGORY_ID:
+               qb.setTables(NotePad.Categories.TABLE_NAME);
+               qb.setProjectionMap(sCategoriesProjectionMap);
+               qb.appendWhere(
+                       NotePad.Categories._ID + "=" +
+                               uri.getPathSegments().get(NotePad.Categories.CATEGORY_ID_PATH_POSITION)
+               );
                break;
 
            default:
@@ -292,7 +425,12 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
        String orderBy;
        // If no sort order is specified, uses the default
        if (TextUtils.isEmpty(sortOrder)) {
-           orderBy = NotePad.Notes.DEFAULT_SORT_ORDER;
+           // 分类默认按名称升序
+           if (match == CATEGORIES || match == CATEGORY_ID) {
+               orderBy = NotePad.Categories.COLUMN_NAME_NAME + " ASC";
+           } else {
+               orderBy = NotePad.Notes.DEFAULT_SORT_ORDER;
+           }
        } else {
            // otherwise, uses the incoming sort order
            orderBy = sortOrder;
@@ -499,7 +637,8 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     public Uri insert(Uri uri, ContentValues initialValues) {
 
         // Validates the incoming URI. Only the full provider URI is allowed for inserts.
-        if (sUriMatcher.match(uri) != NOTES) {
+        int match = sUriMatcher.match(uri);
+        if (match != NOTES && match != CATEGORIES) {
             throw new IllegalArgumentException("Unknown URI " + uri);
         }
 
@@ -515,51 +654,74 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
             values = new ContentValues();
         }
 
-        // Gets the current system time in milliseconds
-        Long now = Long.valueOf(System.currentTimeMillis());
+        // Notes 与 Categories 的默认值分开处理，避免插入无效列
+        if (match == NOTES) {
+            // Gets the current system time in milliseconds
+            Long now = Long.valueOf(System.currentTimeMillis());
 
-        // If the values map doesn't contain the creation date, sets the value to the current time.
-        if (values.containsKey(NotePad.Notes.COLUMN_NAME_CREATE_DATE) == false) {
-            values.put(NotePad.Notes.COLUMN_NAME_CREATE_DATE, now);
-        }
+            // created / modified 默认值
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_CREATE_DATE)) {
+                values.put(NotePad.Notes.COLUMN_NAME_CREATE_DATE, now);
+            }
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE)) {
+                values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, now);
+            }
 
-        // If the values map doesn't contain the modification date, sets the value to the current
-        // time.
-        if (values.containsKey(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE) == false) {
-            values.put(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, now);
-        }
+            // 标题/正文默认值
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_TITLE)) {
+                Resources r = Resources.getSystem();
+                values.put(NotePad.Notes.COLUMN_NAME_TITLE, r.getString(android.R.string.untitled));
+            }
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_NOTE)) {
+                values.put(NotePad.Notes.COLUMN_NAME_NOTE, "");
+            }
 
-        // If the values map doesn't contain a title, sets the value to the default title.
-        if (values.containsKey(NotePad.Notes.COLUMN_NAME_TITLE) == false) {
-            Resources r = Resources.getSystem();
-            values.put(NotePad.Notes.COLUMN_NAME_TITLE, r.getString(android.R.string.untitled));
-        }
-
-        // If the values map doesn't contain note text, sets the value to an empty string.
-        if (values.containsKey(NotePad.Notes.COLUMN_NAME_NOTE) == false) {
-            values.put(NotePad.Notes.COLUMN_NAME_NOTE, "");
+            // 置顶与分类默认值
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_PINNED)) {
+                values.put(NotePad.Notes.COLUMN_NAME_PINNED, 0);
+            }
+            if (!values.containsKey(NotePad.Notes.COLUMN_NAME_CATEGORY_ID)) {
+                values.put(NotePad.Notes.COLUMN_NAME_CATEGORY_ID, 0);
+            }
         }
 
         // Opens the database object in "write" mode.
         SQLiteDatabase db = mOpenHelper.getWritableDatabase();
 
         // Performs the insert and returns the ID of the new note.
-        long rowId = db.insert(
-            NotePad.Notes.TABLE_NAME,        // The table to insert into.
-            NotePad.Notes.COLUMN_NAME_NOTE,  // A hack, SQLite sets this column value to null
-                                             // if values is empty.
-            values                           // A map of column names, and the values to insert
-                                             // into the columns.
-        );
+        long rowId;
+        if (match == NOTES) {
+            rowId = db.insert(
+                NotePad.Notes.TABLE_NAME,
+                NotePad.Notes.COLUMN_NAME_NOTE,
+                values
+            );
+        } else {
+            // 仅保留分类表合法列
+            ContentValues cat = new ContentValues();
+            if (values.containsKey(NotePad.Categories.COLUMN_NAME_NAME)) {
+                cat.put(NotePad.Categories.COLUMN_NAME_NAME, values.getAsString(NotePad.Categories.COLUMN_NAME_NAME));
+            }
+            if (values.containsKey(NotePad.Categories.COLUMN_NAME_COLOR)) {
+                cat.put(NotePad.Categories.COLUMN_NAME_COLOR, values.getAsInteger(NotePad.Categories.COLUMN_NAME_COLOR));
+            } else {
+                cat.put(NotePad.Categories.COLUMN_NAME_COLOR, 0xFF607D8B);
+            }
+            rowId = db.insert(
+                NotePad.Categories.TABLE_NAME,
+                NotePad.Categories.COLUMN_NAME_NAME,
+                cat
+            );
+        }
 
         // If the insert succeeded, the row ID exists.
         if (rowId > 0) {
             // Creates a URI with the note ID pattern and the new row ID appended to it.
-            Uri noteUri = ContentUris.withAppendedId(NotePad.Notes.CONTENT_ID_URI_BASE, rowId);
-
-            // Notifies observers registered against this provider that the data changed.
-            getContext().getContentResolver().notifyChange(noteUri, null);
-            return noteUri;
+            Uri outUri = (match == NOTES)
+                    ? ContentUris.withAppendedId(NotePad.Notes.CONTENT_ID_URI_BASE, rowId)
+                    : ContentUris.withAppendedId(NotePad.Categories.CONTENT_ID_URI_BASE, rowId);
+            getContext().getContentResolver().notifyChange(outUri, null);
+            return outUri;
         }
 
         // If the insert didn't succeed, then the rowID is <= 0. Throws an exception.

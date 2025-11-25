@@ -39,6 +39,10 @@ import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.widget.EditText;
+import android.widget.TextView;
+import android.os.Handler;
+import androidx.appcompat.widget.Toolbar;
+import android.content.ContentUris;
 
 /**
  * This Activity handles "editing" a note, where editing is responding to
@@ -78,6 +82,23 @@ public class NoteEditor extends Activity {
     private Uri mUri;
     private Cursor mCursor;
     private EditText mText;
+    private EditText mTitle;
+    private TextView mSaveStatus;
+    private Handler mHandler = new Handler();
+    private final Runnable mAutoSave = new Runnable() {
+        @Override public void run() {
+            /**
+             * 代码的功能
+             * 自动保存当前标题与正文
+             */
+            if (mCursor != null) {
+                String text = mText.getText().toString();
+                String title = mTitle != null ? mTitle.getText().toString() : null;
+                updateNote(text, title);
+                if (mSaveStatus != null) mSaveStatus.setText("已保存");
+            }
+        }
+    };
     private String mOriginalContent;
 
     /**
@@ -227,8 +248,48 @@ public class NoteEditor extends Activity {
         // Sets the layout for this Activity. See res/layout/note_editor.xml
         setContentView(R.layout.note_editor);
 
-        // Gets a handle to the EditText in the the layout.
+        // Toolbar 初始化与菜单
+        Toolbar tb = (Toolbar) findViewById(R.id.editor_toolbar);
+        if (tb != null) {
+            tb.inflateMenu(R.menu.editor_options_menu);
+            tb.setNavigationIcon(android.R.drawable.ic_menu_revert);
+            tb.setNavigationOnClickListener(v -> finish());
+            tb.setOnMenuItemClickListener(item -> {
+                int id = item.getItemId();
+                if (id == R.id.menu_save) {
+                    if (mSaveStatus != null) mSaveStatus.setText("正在保存...");
+                    mHandler.removeCallbacks(mAutoSave);
+                    mHandler.post(mAutoSave);
+                    return true;
+                } else if (id == R.id.menu_delete) {
+                    deleteNote(); finish(); return true;
+                } else if (id == R.id.menu_revert) {
+                    cancelNote(); return true;
+                } else if (id == R.id.menu_change_category) {
+                    showSelectCategoryDialog(); return true;
+                }
+                return false;
+            });
+        }
+
+        // 获取标题与正文控件
+        mTitle = (EditText) findViewById(R.id.title_edit);
         mText = (EditText) findViewById(R.id.note);
+        mSaveStatus = (TextView) findViewById(R.id.save_status);
+
+        // 文本变化监听，触发自动保存（防抖）
+        if (mTitle != null) {
+            mTitle.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { if (mSaveStatus != null) mSaveStatus.setText("正在保存..."); scheduleAutoSave(); }
+                @Override public void afterTextChanged(android.text.Editable s) {}
+            });
+        }
+        mText.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { if (mSaveStatus != null) mSaveStatus.setText("正在保存..."); scheduleAutoSave(); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
 
         /*
          * If this Activity had stopped previously, its state was written the ORIGINAL_CONTENT
@@ -266,18 +327,10 @@ public class NoteEditor extends Activity {
              */
             mCursor.moveToFirst();
 
-            // Modifies the window title for the Activity according to the current Activity state.
-            if (mState == STATE_EDIT) {
-                // Set the title of the Activity to include the note title
-                int colTitleIndex = mCursor.getColumnIndex(NotePad.Notes.COLUMN_NAME_TITLE);
-                String title = mCursor.getString(colTitleIndex);
-                Resources res = getResources();
-                String text = String.format(res.getString(R.string.title_edit), title);
-                setTitle(text);
-            // Sets the title to "create" for inserts
-            } else if (mState == STATE_INSERT) {
-                setTitle(getText(R.string.title_create));
-            }
+            // 标题输入框填充当前标题
+            int colTitleIndex = mCursor.getColumnIndex(NotePad.Notes.COLUMN_NAME_TITLE);
+            String title = mCursor.getString(colTitleIndex);
+            if (mTitle != null) mTitle.setText(title);
 
             /*
              * onResume() may have been called after the Activity lost focus (was paused).
@@ -291,6 +344,7 @@ public class NoteEditor extends Activity {
             int colNoteIndex = mCursor.getColumnIndex(NotePad.Notes.COLUMN_NAME_NOTE);
             String note = mCursor.getString(colNoteIndex);
             mText.setTextKeepState(note);
+            if (mSaveStatus != null) mSaveStatus.setText("已保存");
 
             // Stores the original note text, to allow the user to revert changes.
             if (mOriginalContent == null) {
@@ -368,12 +422,14 @@ public class NoteEditor extends Activity {
                  */
             } else if (mState == STATE_EDIT) {
                 // Creates a map to contain the new values for the columns
-                updateNote(text, null);
+                String title = mTitle != null ? mTitle.getText().toString() : null;
+                updateNote(text, title);
             } else if (mState == STATE_INSERT) {
-                updateNote(text, text);
+                String title = mTitle != null ? mTitle.getText().toString() : text;
+                updateNote(text, title);
                 mState = STATE_EDIT;
           }
-        }
+    }
     }
 
     /**
@@ -388,7 +444,7 @@ public class NoteEditor extends Activity {
      */
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        // Inflate menu from XML resource
+        // 保留系统菜单以兼容实体菜单键
         MenuInflater inflater = getMenuInflater();
         inflater.inflate(R.menu.editor_options_menu, menu);
 
@@ -437,7 +493,8 @@ public class NoteEditor extends Activity {
         int id = item.getItemId();
         if(id== R.id.menu_save) {
             String text = mText.getText().toString();
-            updateNote(text, null);
+            String title = mTitle != null ? mTitle.getText().toString() : null;
+            updateNote(text, title);
             finish();
         } else if (id == R.id.menu_delete) {
             deleteNote();
@@ -446,6 +503,108 @@ public class NoteEditor extends Activity {
             cancelNote();
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * 代码的功能
+     * 自动保存调度：防抖，例如 1500ms 无输入则保存
+     */
+    private void scheduleAutoSave() {
+        mHandler.removeCallbacks(mAutoSave);
+        mHandler.postDelayed(mAutoSave, 1500);
+    }
+
+    /**
+     * 代码的功能
+     * 编辑页选择分类：显示“未分类 + 已有分类 + 新建分类...”
+     */
+    private void showSelectCategoryDialog() {
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> ids = new java.util.ArrayList<>();
+        names.add("未分类"); ids.add(0);
+        Cursor c = getContentResolver().query(NotePad.Categories.CONTENT_URI,
+                new String[]{ NotePad.Categories._ID, NotePad.Categories.COLUMN_NAME_NAME },
+                null, null, NotePad.Categories.COLUMN_NAME_NAME + " ASC");
+        if (c != null) {
+            for (c.moveToFirst(); !c.isAfterLast(); c.moveToNext()) {
+                names.add(c.getString(c.getColumnIndex(NotePad.Categories.COLUMN_NAME_NAME)));
+                ids.add(c.getInt(c.getColumnIndex(NotePad.Categories._ID)));
+            }
+            c.close();
+        }
+        names.add("新建分类..."); ids.add(Integer.MIN_VALUE);
+        String[] items = names.toArray(new String[0]);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("更改分类")
+                .setItems(items, (d, which) -> {
+                    int sel = ids.get(which);
+                    if (sel == Integer.MIN_VALUE) {
+                        showCreateCategoryDialogEditor();
+                    } else {
+                        updateCurrentNoteCategory(sel);
+                    }
+                })
+                .show();
+    }
+
+    /**
+     * 代码的功能
+     * 编辑页新建分类（名称 + RGB圆盘选色）
+     */
+    private void showCreateCategoryDialogEditor() {
+        final android.view.View view = android.view.LayoutInflater.from(this).inflate(R.layout.dialog_new_category_color_wheel, null);
+        final TextView etName = view.findViewById(R.id.input_category_name);
+        final android.view.View preview = view.findViewById(R.id.color_preview);
+        final com.example.android.notepad.ColorWheelView wheel = view.findViewById(R.id.color_wheel);
+        final android.widget.SeekBar seek = view.findViewById(R.id.brightness_seek);
+
+        final int[] chosen = new int[]{ 0xFF607D8B };
+        wheel.setOnColorChangedListener(color -> { chosen[0] = color; preview.setBackgroundColor(color); });
+        seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar s, int progress, boolean fromUser) {
+                float v = Math.max(5, progress) / 100f;
+                wheel.setBrightness(v);
+                preview.setBackgroundColor(wheel.getSelectedColor());
+                chosen[0] = wheel.getSelectedColor();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar s) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar s) {}
+        });
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("新建分类")
+                .setView(view)
+                .setPositiveButton("确定", (d, w) -> {
+                    String name = etName.getText().toString().trim();
+                    if (name.length() == 0) return;
+                    ContentValues v = new ContentValues();
+                    v.put(NotePad.Categories.COLUMN_NAME_NAME, name);
+                    v.put(NotePad.Categories.COLUMN_NAME_COLOR, chosen[0]);
+                    Uri newCatUri = getContentResolver().insert(NotePad.Categories.CONTENT_URI, v);
+                    if (newCatUri != null) {
+                        int catId = (int) ContentUris.parseId(newCatUri);
+                        updateCurrentNoteCategory(catId);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /**
+     * 代码的功能
+     * 更新当前笔记的分类ID
+     */
+    private void updateCurrentNoteCategory(int categoryId) {
+        if (mUri == null) return;
+        ContentValues values = new ContentValues();
+        values.put(NotePad.Notes.COLUMN_NAME_CATEGORY_ID, categoryId);
+        getContentResolver().update(mUri, values, null, null);
+        if (mSaveStatus != null) mSaveStatus.setText("已保存");
+        // 刷新小部件（若有）
+        try {
+            Intent intent = new Intent(com.example.android.notepad.NoteWidgetProvider.ACTION_REFRESH);
+            sendBroadcast(intent);
+        } catch (Exception ignored) {}
     }
 
 //BEGIN_INCLUDE(paste)
